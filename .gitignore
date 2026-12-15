@@ -1,0 +1,19 @@
+# Archivos de sistema y editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Caché y temporales
+__pycache__/
+node_modules/
+*.log
+*.tar
+
+# Evidencias generadas en cada ejecución (se publican como artefacto)
+evidencias/
+
+# Credenciales: nunca deben subirse
+.env
+*.pem
+*.key

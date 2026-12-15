@@ -1,0 +1,159 @@
+# =====================================================================
+# Pipeline CI/CD de AgendaTurnos (portal estático con Nginx en Docker)
+# Flujo: build -> test -> deploy (simulado en desarrollo)
+# =====================================================================
+name: CI/CD AgendaTurnos
+
+# --- DISPARADORES -----------------------------------------------------
+# push a main: ejecuta build, test y deploy.
+# pull_request: ejecuta build y test para validar antes de mezclar.
+# workflow_dispatch: permite repetir la ejecución a mano.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+# Permisos mínimos: el token solo puede leer el contenido del repositorio.
+permissions:
+  contents: read
+
+# Si llega un cambio nuevo en la misma rama, se cancela la ejecución anterior.
+concurrency:
+  group: agendaturnos-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # ------------------------------------------------------------------
+  # JOB 1: BUILD - construye la imagen Docker y la deja como artefacto
+  # ------------------------------------------------------------------
+  build:
+    name: Build (imagen Docker)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Obtener repositorio
+        uses: actions/checkout@v4
+
+      - name: Construir imagen Docker
+        # La etiqueta lleva el commit para saber qué versión se construyó.
+        run: docker build --tag agendaturnos:${{ github.sha }} .
+
+      - name: Guardar imagen como archivo
+        # Cada job corre en una máquina distinta; así test usa la MISMA imagen.
+        run: docker save agendaturnos:${{ github.sha }} --output imagen.tar
+
+      - name: Publicar imagen como artefacto
+        uses: actions/upload-artifact@v4
+        with:
+          name: imagen-agendaturnos
+          path: imagen.tar
+          retention-days: 1
+
+  # ------------------------------------------------------------------
+  # JOB 2: TEST - valida contenido, Compose y la ruta verificacion.html
+  # needs: build -> si build falla, este job no comienza.
+  # ------------------------------------------------------------------
+  test:
+    name: Test (contenido y verificación)
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Obtener repositorio
+        uses: actions/checkout@v4
+
+      - name: Comprobar contenido del portal
+        # Falla si falta un archivo o un texto obligatorio (exit 1).
+        run: bash scripts/test_contenido.sh src
+
+      - name: Validar configuración de Compose
+        # Detecta errores de sintaxis sin iniciar contenedores.
+        run: docker compose config --quiet
+
+      - name: Descargar imagen construida
+        uses: actions/download-artifact@v4
+        with:
+          name: imagen-agendaturnos
+
+      - name: Cargar imagen
+        run: docker load --input imagen.tar
+
+      - name: Iniciar contenedor de prueba
+        run: docker run -d --name prueba -p 8080:80 agendaturnos:${{ github.sha }}
+
+      - name: Verificar página principal y verificacion.html
+        run: |
+          # Reintenta hasta 10 veces mientras Nginx termina de arrancar
+          for intento in $(seq 1 10); do
+            if curl --fail --silent http://localhost:8080/verificacion.html | grep -q "AGENDATURNOS_OK"; then
+              echo "verificacion.html responde correctamente"
+              break
+            fi
+            if [ "$intento" -eq 10 ]; then echo "verificacion.html no respondió"; exit 1; fi
+            sleep 2
+          done
+          curl --fail --silent --output /dev/null http://localhost:8080/
+          echo "Página principal responde correctamente"
+
+      - name: Verificar que una ruta inexistente devuelve 404
+        run: |
+          codigo=$(curl --silent --output /dev/null --write-out '%{http_code}' http://localhost:8080/no-existe)
+          echo "Código recibido: $codigo"
+          [ "$codigo" = "404" ]
+
+      - name: Limpiar contenedor de prueba
+        if: always()        # se ejecuta aunque falle un paso anterior
+        run: docker rm -f prueba
+
+  # ------------------------------------------------------------------
+  # JOB 3: DEPLOY - despliegue simulado con Docker Compose
+  # needs: test        -> solo avanza si las pruebas pasaron.
+  # if: ...            -> solo en push a main (no en pull requests).
+  # ------------------------------------------------------------------
+  deploy:
+    name: Deploy (desarrollo simulado)
+    needs: test
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    environment: development
+    steps:
+      - name: Obtener repositorio
+        uses: actions/checkout@v4
+
+      - name: Preparar carpeta de evidencias
+        run: mkdir -p evidencias
+
+      - name: Levantar servicio con Docker Compose
+        run: docker compose up -d --build
+
+      - name: Esperar estado saludable
+        run: |
+          for intento in $(seq 1 12); do
+            estado=$(docker inspect --format '{{.State.Health.Status}}' agendaturnos-web)
+            echo "Intento $intento: $estado"
+            [ "$estado" = "healthy" ] && exit 0
+            sleep 5
+          done
+          echo "El contenedor no alcanzó el estado healthy"
+          exit 1
+
+      - name: Consultar verificacion.html
+        run: curl --fail --silent --include http://localhost:8080/verificacion.html | tee evidencias/verificacion.txt
+
+      - name: Registrar estado, logs y métricas
+        if: always()
+        run: |
+          docker compose ps > evidencias/compose-ps.txt
+          docker logs agendaturnos-web > evidencias/logs.txt 2>&1
+          docker stats --no-stream agendaturnos-web > evidencias/stats.txt
+
+      - name: Publicar evidencias
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: evidencias-deploy-${{ github.run_number }}
+          path: evidencias/
+          retention-days: 14
+
+      - name: Finalizar limpiamente los contenedores
+        if: always()
+        run: docker compose down --volumes

@@ -1,0 +1,22 @@
+services:
+  agendaturnos:
+    build:
+      context: .
+    image: agendaturnos:local
+    container_name: agendaturnos-web
+    ports:
+      - "8080:80"            # localhost:8080 -> puerto 80 del contenedor
+    healthcheck:             # verificación automatizada de la ruta de verificación
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1/verificacion.html"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+    mem_limit: 128m          # límites de la simulación (contexto para leer docker stats)
+    cpus: 0.50
+    restart: unless-stopped
+    logging:                 # rotación de logs para que no crezcan sin control
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

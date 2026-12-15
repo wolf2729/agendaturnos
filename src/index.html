@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AgendaTurnos | Red de Atención Ambulatoria</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="cabecera">
+    <h1>AgendaTurnos</h1>
+    <p>Información y solicitud de horas médicas de nuestra red de centros ambulatorios</p>
+  </header>
+
+  <main>
+    <!-- Estado general del servicio: se alimenta de verificacion.html -->
+    <section id="estado" class="tarjeta">
+      <h2>Estado del servicio</h2>
+      <p id="estado-texto" class="estado estado-pendiente">Consultando estado...</p>
+    </section>
+
+    <section id="especialidades" class="tarjeta">
+      <h2>Especialidades</h2>
+      <ul class="lista">
+        <li>Medicina general</li>
+        <li>Pediatría</li>
+        <li>Cardiología</li>
+        <li>Dermatología</li>
+        <li>Kinesiología</li>
+      </ul>
+    </section>
+
+    <section id="horarios" class="tarjeta">
+      <h2>Horarios disponibles (simulados)</h2>
+      <table>
+        <thead>
+          <tr><th>Especialidad</th><th>Día</th><th>Hora</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>Medicina general</td><td>Lunes</td><td>09:00</td></tr>
+          <tr><td>Pediatría</td><td>Martes</td><td>10:30</td></tr>
+          <tr><td>Cardiología</td><td>Miércoles</td><td>15:00</td></tr>
+          <tr><td>Dermatología</td><td>Jueves</td><td>11:15</td></tr>
+          <tr><td>Kinesiología</td><td>Viernes</td><td>16:45</td></tr>
+        </tbody>
+      </table>
+      <p class="nota">Los horarios son referenciales y se actualizan con cada versión del portal.</p>
+    </section>
+
+    <section id="solicitud" class="tarjeta">
+      <h2>Solicitud de hora</h2>
+      <form id="form-hora">
+        <label for="nombre">Nombre</label>
+        <input id="nombre" name="nombre" type="text" required>
+
+        <label for="esp">Especialidad</label>
+        <select id="esp" name="esp" required>
+          <option value="">Seleccione...</option>
+          <option>Medicina general</option>
+          <option>Pediatría</option>
+          <option>Cardiología</option>
+          <option>Dermatología</option>
+          <option>Kinesiología</option>
+        </select>
+
+        <label for="fecha">Fecha preferida</label>
+        <input id="fecha" name="fecha" type="date" required>
+
+        <button type="submit">Solicitar hora</button>
+      </form>
+      <p id="mensaje-form" class="nota" role="status"></p>
+    </section>
+  </main>
+
+  <footer>
+    <p>AgendaTurnos · Proyecto académico DevOps · Formulario demostrativo: no se envían ni almacenan datos.</p>
+  </footer>
+
+  <script>
+    // El formulario es solo demostrativo: no envía datos a ningún servidor.
+    document.getElementById('form-hora').addEventListener('submit', function (e) {
+      e.preventDefault();
+      document.getElementById('mensaje-form').textContent =
+        'Solicitud simulada registrada en pantalla. No se almacenó ningún dato.';
+      this.reset();
+    });
+
+    // Consulta la ruta de verificación para mostrar el estado general.
+    fetch('verificacion.html', { cache: 'no-store' })
+      .then(function (r) {
+        var el = document.getElementById('estado-texto');
+        if (r.ok) {
+          el.textContent = 'Servicio operativo';
+          el.className = 'estado estado-ok';
+        } else {
+          el.textContent = 'Servicio con problemas (HTTP ' + r.status + ')';
+          el.className = 'estado estado-error';
+        }
+      })
+      .catch(function () {
+        var el = document.getElementById('estado-texto');
+        el.textContent = 'Servicio no disponible';
+        el.className = 'estado estado-error';
+      });
+  </script>
+</body>
+</html>
